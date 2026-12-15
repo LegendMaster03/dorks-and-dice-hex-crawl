@@ -56,7 +56,9 @@ class DeploymentTimingTests(unittest.TestCase):
         self.assertGreaterEqual(build_timeout, 20)
         self.assertGreaterEqual(job_timeout, build_timeout + 25)
         self.assertIn('measure-action.py "Build image"', build_step)
-        self.assertIn("docker build --progress=plain", build_step)
+        build_command = next(line for line in build_step.splitlines() if "docker build " in line)
+        self.assertIn("--progress=plain", build_command.split())
+        self.assertIn("--pull", build_command.split())
 
 
 if __name__ == "__main__":
