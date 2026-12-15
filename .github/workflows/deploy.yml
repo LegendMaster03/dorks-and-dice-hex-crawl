@@ -76,9 +76,14 @@ jobs:
         # even after frontend and .NET publish completed successfully. Keep a finite bound.
         timeout-minutes: 20
         run: |
-          docker build --progress=plain --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
+          docker build --pull --progress=plain --label "org.opencontainers.image.revision=$DEPLOY_SHA" \
             -t dorks-and-dice-hex-crawl:latest -t "dorks-and-dice-hex-crawl:$DEPLOY_SHA" \
             -f src/HexCrawl.Web/Dockerfile .
+
+      - name: Verify current .NET runtime
+        uses: LegendMaster03/dorks-and-dice-site/.github/actions/verify-dotnet@ca60526e55c44aec62298ff349caa84a75324226
+        with:
+          image: dorks-and-dice-hex-crawl:latest
 
       - name: Start smoke-test PostgreSQL
         shell: python3 .github/scripts/measure-action.py "Start smoke-test PostgreSQL" {0}
@@ -159,6 +164,11 @@ jobs:
           docker rm -f dorks-and-dice-hex-crawl-smoketest 2>/dev/null || true
           docker rm -f dorks-and-dice-hex-crawl-test-postgres 2>/dev/null || true
           docker network rm dorks-and-dice-hex-crawl-test 2>/dev/null || true
+
+      - name: Reverify current .NET runtime before deployment
+        uses: LegendMaster03/dorks-and-dice-site/.github/actions/verify-dotnet@ca60526e55c44aec62298ff349caa84a75324226
+        with:
+          image: dorks-and-dice-hex-crawl:latest
 
       - name: Deploy
         shell: python3 .github/scripts/measure-action.py "Deploy" {0}

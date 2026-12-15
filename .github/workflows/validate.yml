@@ -90,6 +90,9 @@ jobs:
       - name: Restore
         run: dotnet restore dorks-and-dice-hex-crawl.slnx
 
+      - name: Audit direct and transitive NuGet dependencies
+        run: dotnet list dorks-and-dice-hex-crawl.slnx package --vulnerable --include-transitive --no-restore
+
       - name: Build .NET solution
         run: dotnet build dorks-and-dice-hex-crawl.slnx --configuration Release --no-restore -p:BuildClient=false
 
@@ -116,7 +119,12 @@ jobs:
           fi
 
       - name: Build container
-        run: docker build -t dorks-and-dice-hex-crawl:test -f src/HexCrawl.Web/Dockerfile .
+        run: docker build --pull -t dorks-and-dice-hex-crawl:test -f src/HexCrawl.Web/Dockerfile .
+
+      - name: Verify current .NET runtime
+        uses: LegendMaster03/dorks-and-dice-site/.github/actions/verify-dotnet@ca60526e55c44aec62298ff349caa84a75324226
+        with:
+          image: dorks-and-dice-hex-crawl:test
 
       - name: Smoke test PostgreSQL, filesystem assets, and restart persistence
         run: |
