@@ -1,0 +1,33 @@
+name: Verify current .NET servicing
+description: Require the exact current stable .NET 10 runtime and optional SDK in a local container image.
+inputs:
+  image:
+    description: Local Docker image to verify
+    required: true
+  channel:
+    description: Supported .NET servicing channel
+    required: false
+    default: '10.0'
+  sdk:
+    description: Also verify the SDK version (true or false)
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Verify Microsoft servicing versions
+      shell: bash
+      env:
+        VERIFY_IMAGE: ${{ inputs.image }}
+        VERIFY_CHANNEL: ${{ inputs.channel }}
+        VERIFY_SDK: ${{ inputs.sdk }}
+        VERIFY_SCRIPT: ${{ github.action_path }}/../../scripts/verify-dotnet-servicing.py
+      run: |
+        set -euo pipefail
+        [[ "$VERIFY_CHANNEL" == '10.0' ]] || { echo "Unsupported .NET channel: $VERIFY_CHANNEL" >&2; exit 1; }
+        [[ -n "$VERIFY_IMAGE" ]] || { echo "Image is required" >&2; exit 1; }
+        case "$VERIFY_SDK" in
+          true) python3 "$VERIFY_SCRIPT" --sdk -- "$VERIFY_IMAGE" ;;
+          false) python3 "$VERIFY_SCRIPT" -- "$VERIFY_IMAGE" ;;
+          *) echo "sdk must be true or false" >&2; exit 1 ;;
+        esac
