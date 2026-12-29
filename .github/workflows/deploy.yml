@@ -81,7 +81,7 @@ jobs:
             -f src/HexCrawl.Web/Dockerfile .
 
       - name: Verify current .NET runtime
-        uses: LegendMaster03/dorks-and-dice-site/.github/actions/verify-dotnet@ca60526e55c44aec62298ff349caa84a75324226
+        uses: LegendMaster03/Toolsemble/.github/actions/verify-dotnet@39299d18aec5a31e428d0967b1fad9cc8501f2b4
         with:
           image: dorks-and-dice-hex-crawl:latest
 
@@ -166,7 +166,7 @@ jobs:
           docker network rm dorks-and-dice-hex-crawl-test 2>/dev/null || true
 
       - name: Reverify current .NET runtime before deployment
-        uses: LegendMaster03/dorks-and-dice-site/.github/actions/verify-dotnet@ca60526e55c44aec62298ff349caa84a75324226
+        uses: LegendMaster03/Toolsemble/.github/actions/verify-dotnet@39299d18aec5a31e428d0967b1fad9cc8501f2b4
         with:
           image: dorks-and-dice-hex-crawl:latest
 
