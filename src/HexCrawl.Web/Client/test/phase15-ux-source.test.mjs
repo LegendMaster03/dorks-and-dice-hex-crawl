@@ -19,8 +19,8 @@ test("Phase 15 procedure authoring separates entry choice from one shared Campai
         path.join(repositoryRoot, "src/HexCrawl.Application/Expeditions/ProcedureComposerCustomProcedureFactory.cs"),
         "utf8");
 
-    assert.match(workspace, /Start from a known ruleset/);
-    assert.match(workspace, /Build my own/);
+    assert.match(workspace, /Start from a preset/);
+    assert.match(workspace, /New custom ruleset/);
     assert.match(workspace, /EntryState = "landing" \| "presets" \| "workspace"/);
     assert.match(workspace, /ProcedureAuthoringMode = "compact" \| "advanced" \| "json"/);
     assert.match(workspace, /These are the rules the DM runs/);
@@ -934,7 +934,7 @@ test("Phase 15.1 procedure entry surfaces expose the same beginner-help preferen
         path.join(sourceDir, "../visual-review/capture-phase15.sh"),
         "utf8");
 
-    assert.match(workspace, /page\.querySelector<HTMLElement>\("\.hc-page-header"\)\?\.append\(guidancePreferenceButton\(root\)\)/);
+    assert.match(workspace, /nav\.append\(expeditions, worlds, guidancePreferenceButton\(root\), browseAll, create\)/);
     assert.match(workspace, /toolbar\.append\(back, guidancePreferenceButton\(root\)\)/);
     assert.match(capture, /Guided procedure preference control is missing/);
 });

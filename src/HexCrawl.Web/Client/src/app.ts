@@ -2,6 +2,7 @@ import { HexCrawlApi } from "./api";
 import { findClientModule } from "./client-module-catalog";
 import { ensurePartyResponsiveStyles } from "./party-responsive-styles";
 import { ensureStyles } from "./styles";
+import { ensureWorkspaceRedesignStyles } from "./workspace-redesign-styles";
 import { deriveToolRoute, navigateTool, parseToolRoute } from "./tool-route";
 import { describeUiError } from "./ui-error";
 
@@ -10,6 +11,7 @@ if (!(root instanceof HTMLElement)) throw new Error("Hex Crawl requires #tool-ro
 
 root.classList.add("hex-crawl-app");
 ensureStyles();
+ensureWorkspaceRedesignStyles();
 ensurePartyResponsiveStyles();
 void boot(root);
 
@@ -102,7 +104,7 @@ function injectProcedureComposerShortcut(
     rootElement: HTMLElement,
     routeKind: string,
     navigate: (route: string, replace?: boolean) => void): void {
-    if (routeKind === "procedures" || routeKind === "procedure"
+    if (routeKind === "home" || routeKind === "procedures" || routeKind === "procedure"
         || routeKind === "player-map") return;
     const header = rootElement.querySelector<HTMLElement>(".hc-page-header");
     if (!header || header.querySelector("[data-procedure-composer-shortcut]")) return;

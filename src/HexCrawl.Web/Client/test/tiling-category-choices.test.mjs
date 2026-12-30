@@ -125,3 +125,32 @@ test("ambiguous stored topologies expand their category without selecting a metr
     const selected = [...exact.querySelectorAll("button")];
     assert.deepEqual(selected.map(button => button.getAttribute("aria-pressed")), ["false", "true"]);
 });
+
+test("tiling search opens matching nested choices and keeps the selected metric", t => {
+    const dom = new JSDOM("<!doctype html><body></body>");
+    const before = { document: globalThis.document, window: globalThis.window };
+    globalThis.document = dom.window.document;
+    globalThis.window = dom.window;
+    dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+    t.after(() => {
+        globalThis.document = before.document;
+        globalThis.window = before.window;
+        dom.window.close();
+    });
+    const entries = [
+        fixture("Type 2", ["Pentagons", "Convex"], "pentagon-2"),
+        fixture("Square", ["Squares"], "square")
+    ];
+    let picked;
+    const choices = tilingCategoryChoices(entries, "square", entry => { picked = entry; });
+    const search = choices.querySelector('input[type="search"]');
+    search.value = "pentagons";
+    search.dispatchEvent(new dom.window.Event("input"));
+    const button = choices.querySelector("button");
+    assert.match(button.textContent, /Type 2/);
+    button.click();
+    assert.equal(picked, entries[0]);
+    search.value = "";
+    search.dispatchEvent(new dom.window.Event("input"));
+    assert.equal(choices.querySelector("[data-tiling-choice-key='pentagon-2']").getAttribute("aria-pressed"), "true");
+});
