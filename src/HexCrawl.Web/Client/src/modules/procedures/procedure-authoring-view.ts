@@ -1,4 +1,5 @@
 import type { HexCrawlApi } from "../../api";
+import { filterLibrary, searchField } from "../../ui/library-controls";
 import { ensurePhase15Styles } from "../../phase15-styles";
 import { ProcedureComposerApi } from "../../procedure-composer-api";
 import type {
@@ -60,6 +61,11 @@ export async function renderProcedureAuthoringWorkspace(
     let presets: ProcedurePreset[] = [];
     let tilings: TilingCatalogEntry[] = [];
     let tilingFilter = "all";
+    let presetQuery = "";
+    let selectedPresetKey: string | null = null;
+    let advancedQuery = "";
+    let compactSection: string | null = null;
+    let advancedIncludedOnly = false;
     let tilingOverride: string | null = null;
     // The campaign procedure persists topology, not an arbitrary metric preview.
     // Retain a chosen catalog example locally when several share one D-symbol.
@@ -114,6 +120,7 @@ export async function renderProcedureAuthoringWorkspace(
         ++refreshSerial;
         pending.clear();
         moduleSelections.clear();
+        compactSection = null;
         nameOverride = null;
         tilingOverride = null;
         selectedTilingPresetId = null;
@@ -429,7 +436,19 @@ export async function renderProcedureAuthoringWorkspace(
     const renderHome = (): void => {
         const page = pageShell("Exploration rulesets", "Choose a saved ruleset, build your own, or start from a familiar method.");
         const error = errorBox();
-        page.querySelector<HTMLElement>(".hc-page-header")?.append(guidancePreferenceButton(root));
+        page.classList.add("hc-rules-library");
+        const nav = document.createElement("nav");
+        nav.className = "hc-button-row";
+        const expeditions = button("Expeditions", "secondary");
+        expeditions.addEventListener("click", () => navigate("/"));
+        const worlds = button("Worlds / maps", "secondary");
+        worlds.addEventListener("click", () => navigate("/worlds"));
+        const browseAll = button("Browse presets", "secondary");
+        browseAll.addEventListener("click", () => { entry = "presets"; render(); });
+        const create = button("New custom ruleset", "primary");
+        create.addEventListener("click", () => void startCustom());
+        nav.append(expeditions, worlds, guidancePreferenceButton(root), browseAll, create);
+        page.querySelector<HTMLElement>(".hc-page-header")?.append(nav);
         page.append(error);
         page.append(guidedCallout(
             "New to exploration rulesets?",
@@ -444,33 +463,25 @@ export async function renderProcedureAuthoringWorkspace(
             const grid = document.createElement("div");
             grid.className = "hc-saved-procedure-grid";
             for (const value of savedProcedures) grid.append(savedProcedureCard(value));
-            saved.append(grid);
+            const status = textElement("p", "", "hc-hint");
+            status.setAttribute("role", "status");
+            const search = searchField("Search saved rulesets", query => {
+                const matches = filterLibrary(grid, ".hc-saved-procedure-card", query);
+                status.textContent = query ? `${matches} matching rulesets` : "";
+            });
+            saved.append(search, status, grid);
         }
         page.append(saved);
 
-        const build = document.createElement("section");
-        build.className = "hc-procedure-home-section hc-build-custom";
+        const starting = document.createElement("section");
+        starting.className = "hc-panel hc-build-custom";
         const copy = document.createElement("div");
-        copy.append(
-            textElement("h2", "Build my own"),
-            textElement("p", "Start without hidden timing or movement assumptions. Add only the rules your table uses."));
-        const action = button("Build a custom ruleset", "primary");
-        action.addEventListener("click", () => void startCustom());
-        build.append(copy, action);
-        page.append(build);
-
-        const familiar = document.createElement("section");
-        familiar.className = "hc-procedure-home-section";
-        const heading = sectionHeading("Start from a known ruleset", "Compare the rules first, then save an editable campaign copy.");
-        const browse = button("Browse all presets", "secondary");
+        copy.append(textElement("h2", "Start from a preset"), textElement("p",
+            `Compare ${presets.length} ruleset starting points, inspect their rules and provenance, and create an editable campaign copy.`));
+        const browse = button("Browse all presets", "primary");
         browse.addEventListener("click", () => { entry = "presets"; render(); });
-        heading.append(browse);
-        familiar.append(heading);
-        const grid = document.createElement("div");
-        grid.className = "hc-preset-grid hc-preset-grid-featured";
-        for (const preset of familiarPresets(presets).slice(0, 4)) grid.append(presetCard(preset));
-        familiar.append(grid);
-        page.append(familiar);
+        starting.append(copy, browse);
+        page.append(starting);
         root.replaceChildren(page);
     };
 
@@ -506,7 +517,8 @@ export async function renderProcedureAuthoringWorkspace(
     };
 
     const renderCatalog = (): void => {
-        const page = pageShell("Ruleset starting points", "Compare the table experience first. Open details only when you need exact mechanics, automation, or source information.");
+        const page = pageShell("Ruleset starting points", "Compare the available rulesets before creating an editable campaign copy.");
+        page.classList.add("hc-rules-library");
         const toolbar = document.createElement("div");
         toolbar.className = "hc-procedure-toolbar";
         const back = button("Back to rulesets", "secondary");
@@ -549,33 +561,70 @@ export async function renderProcedureAuthoringWorkspace(
         };
         appendCategoryOptions(tilingCategoryTree(tilings), []);
         tilingSelect.value = tilingFilter;
-        tilingSelect.addEventListener("change", () => { tilingFilter = tilingSelect.value; render(); });
         tilingField.append(tilingSelect);
-        page.append(tilingField);
-        const matches = presets.filter(p => tilingFilter === "all" || p.procedure.tilingDsSymbol === tilingFilter);
-        if (matches.length === 0) page.append(emptyState("No matching presets", "No presets use this tiling yet."));
-        const familiar = familiarPresets(matches);
-        if (familiar.length > 0) page.append(presetSection("Familiar exploration rulesets", familiar));
-        const generic = genericPresets(matches);
-        if (generic.length > 0) page.append(presetSection("Generic starting points", generic,
-            "Small generic procedures useful when you want a minimal foundation rather than a named methodology."));
+        const layout = document.createElement("div");
+        layout.className = "hc-rules-browser";
+        const list = document.createElement("section");
+        list.className = "hc-panel hc-preset-list-pane";
+        const detail = document.createElement("aside");
+        detail.className = "hc-panel hc-preset-detail-pane";
+        detail.setAttribute("aria-label", "Selected preset details");
+        const filters = document.createElement("div");
+        filters.className = "hc-library-filter-bar";
+        const search = searchField("Search presets", query => { presetQuery = query; renderMatches(); });
+        search.value = presetQuery;
+        filters.append(search, tilingField);
+        const status = textElement("p", "", "hc-hint");
+        status.setAttribute("role", "status");
+        const cards = document.createElement("div");
+        cards.className = "hc-preset-results";
+        const showPreset = (preset: ProcedurePreset): void => {
+            selectedPresetKey = preset.presetKey;
+            for (const card of cards.querySelectorAll<HTMLElement>("[data-preset-key]")) {
+                const selected = card.dataset.presetKey === selectedPresetKey;
+                card.classList.toggle("is-selected", selected);
+                card.querySelector("button[data-inspect-preset]")?.setAttribute("aria-pressed", String(selected));
+            }
+            detail.replaceChildren(textElement("h2", preset.displayName));
+            detail.append(presetDetail(preset));
+        };
+        function renderMatches(): void {
+            const matches = presets.filter(p => (tilingFilter === "all" || p.procedure.tilingDsSymbol === tilingFilter)
+                && `${p.displayName} ${p.description} ${p.attribution ?? ""}`.toLocaleLowerCase().includes(presetQuery));
+            cards.replaceChildren();
+            status.textContent = `${matches.length} of ${presets.length} presets`;
+            if (!matches.length) {
+                cards.append(emptyState("No matching presets", "Try another search or tiling."));
+                detail.replaceChildren(textElement("p", "Select a preset to inspect its rules.", "hc-muted"));
+                return;
+            }
+            for (const [title, values] of [["Familiar exploration rulesets", familiarPresets(matches)],
+                ["Generic starting points", genericPresets(matches)]] as const) {
+                if (!values.length) continue;
+                const heading = textElement("h3", title);
+                const grid = document.createElement("div");
+                grid.className = "hc-preset-grid";
+                for (const preset of values) grid.append(presetCard(preset, value => {
+                    if (layout.clientWidth <= 760) inspectPreset(value);
+                    else showPreset(value);
+                }));
+                cards.append(heading, grid);
+            }
+            const current = matches.find(value => value.presetKey === selectedPresetKey) ?? matches[0];
+            if (current) showPreset(current);
+        }
+        tilingSelect.addEventListener("change", () => { tilingFilter = tilingSelect.value; renderMatches(); });
+        list.append(filters, status, cards);
+        layout.append(list, detail);
+        page.append(layout);
         root.replaceChildren(page);
+        renderMatches();
     };
 
-    const presetSection = (title: string, values: ProcedurePreset[], description?: string): HTMLElement => {
-        const section = document.createElement("section");
-        section.className = "hc-procedure-home-section";
-        section.append(sectionHeading(title, description ?? "Use a starting point, then edit and save the procedure for your table."));
-        const grid = document.createElement("div");
-        grid.className = "hc-preset-grid";
-        for (const preset of values) grid.append(presetCard(preset));
-        section.append(grid);
-        return section;
-    };
-
-    const presetCard = (preset: ProcedurePreset): HTMLElement => {
+    const presetCard = (preset: ProcedurePreset, onInspect: (value: ProcedurePreset) => void = inspectPreset): HTMLElement => {
         const card = document.createElement("article");
         card.className = "hc-panel hc-preset-card";
+        card.dataset.presetKey = preset.presetKey;
         const head = document.createElement("div");
         head.className = "hc-preset-card-head";
         const heading = document.createElement("div");
@@ -593,7 +642,8 @@ export async function renderProcedureAuthoringWorkspace(
         const actions = document.createElement("footer");
         actions.className = "hc-preset-actions";
         const inspect = button("View details", "secondary");
-        inspect.addEventListener("click", () => inspectPreset(preset));
+        inspect.dataset.inspectPreset = "";
+        inspect.addEventListener("click", () => onInspect(preset));
         const use = button("Use this preset", "primary");
         use.addEventListener("click", () => void selectPreset(preset));
         actions.append(inspect, use);
@@ -608,7 +658,14 @@ export async function renderProcedureAuthoringWorkspace(
             description: "Inspect the ruleset before using it as the starting point for your table.",
             onClose: () => { activeDrawer = null; }
         });
-        activeDrawer.body.append(presetFacts(preset), presetGuidanceCard(preset));
+        activeDrawer.body.append(presetDetail(preset));
+    };
+
+    const presetDetail = (preset: ProcedurePreset): HTMLElement => {
+        const detail = document.createElement("div");
+        detail.className = "hc-preset-detail";
+        const overview = document.createElement("section");
+        overview.append(presetFacts(preset), presetGuidanceCard(preset));
         const behavior = document.createElement("section");
         behavior.className = "hc-focus-workspace-module hc-inspect-rules";
         behavior.append(textElement("h3", "Ruleset rules"));
@@ -623,18 +680,29 @@ export async function renderProcedureAuthoringWorkspace(
             else row.append(textElement("p", "No additional table-facing values are configured."));
             behavior.append(row);
         }
-        activeDrawer.body.append(behavior);
-        if (preset.attribution || preset.disclaimer) {
-            const source = document.createElement("section");
-            source.className = "hc-focus-workspace-module";
-            source.append(textElement("h3", "Source and provenance"));
-            if (preset.attribution) source.append(textElement("p", preset.attribution));
-            if (preset.disclaimer) source.append(textElement("p", preset.disclaimer));
-            activeDrawer.body.append(source);
+        const source = document.createElement("section");
+        source.className = "hc-focus-workspace-module";
+        source.append(textElement("h3", "Source and provenance"));
+        if (preset.attribution) source.append(textElement("p", preset.attribution));
+        if (preset.disclaimer) source.append(textElement("p", preset.disclaimer));
+        if (!preset.attribution && !preset.disclaimer) source.append(textElement("p", "No additional provenance is supplied with this preset."));
+        const tabs = document.createElement("div");
+        tabs.className = "hc-mode-switcher";
+        const sections = [["Overview", overview], ["Rules", behavior], ["Source", source]] as const;
+        for (const [name, panel] of sections) {
+            const tab = button(name, "secondary");
+            tab.setAttribute("aria-pressed", String(name === "Overview"));
+            panel.hidden = name !== "Overview";
+            tab.addEventListener("click", () => {
+                for (const [, section] of sections) section.hidden = section !== panel;
+                for (const control of tabs.querySelectorAll("button")) control.setAttribute("aria-pressed", String(control === tab));
+            });
+            tabs.append(tab);
         }
         const use = button("Use this preset", "primary");
         use.addEventListener("click", () => void selectPreset(preset));
-        activeDrawer.body.append(use);
+        detail.append(tabs, ...sections.map(([, panel]) => panel), use);
+        return detail;
     };
 
     const displayedName = (): string =>
@@ -645,7 +713,8 @@ export async function renderProcedureAuthoringWorkspace(
             root.replaceChildren(loadingPanel("Loading procedure…"));
             return;
         }
-        const page = pageShell(displayedName(), "Edit the rules the DM will actually run. Compact, Advanced, and JSON all edit the same saved ruleset.");
+        const page = pageShell(displayedName(), "Compact, Advanced, and JSON edit the same saved ruleset.");
+        page.classList.add("hc-rule-builder");
         const toolbar = document.createElement("section");
         toolbar.className = "hc-panel hc-procedure-toolbar";
         const left = document.createElement("div");
@@ -716,6 +785,8 @@ export async function renderProcedureAuthoringWorkspace(
             metric("Origin", draft.origin?.presetDisplayName ?? "Custom"));
         page.append(strip);
 
+        const metadata = document.createElement("aside");
+        metadata.className = "hc-rule-builder-metadata";
         if (mode !== "json") {
             const identity = document.createElement("section");
             identity.className = "hc-panel hc-procedure-identity";
@@ -870,7 +941,7 @@ export async function renderProcedureAuthoringWorkspace(
                 tilingField.append(adjacency);
             }
             identity.append(tilingField);
-            page.append(identity);
+            metadata.append(identity);
         }
 
         if (historical()) {
@@ -902,12 +973,16 @@ export async function renderProcedureAuthoringWorkspace(
                     fix.moduleKeys.map(moduleKey => [moduleKey, true] as [string, boolean])));
                 warning.append(document.createTextNode(" "), repair);
             }
-            page.append(warning);
+            metadata.append(warning);
         }
 
-        if (mode === "compact") page.append(renderCompact());
-        else if (mode === "advanced") page.append(renderAdvanced());
-        else page.append(renderJson());
+        if (mode === "json") page.append(renderJson());
+        else {
+            const workspace = document.createElement("div");
+            workspace.className = "hc-rule-builder-layout";
+            workspace.append(mode === "compact" ? renderCompact() : renderAdvanced(), metadata);
+            page.append(workspace);
+        }
         root.replaceChildren(page);
     };
 
@@ -936,6 +1011,7 @@ export async function renderProcedureAuthoringWorkspace(
         if (draft.modules.length === 0) {
             const neutral = document.createElement("section");
             neutral.className = "hc-panel hc-neutral-procedure";
+            neutral.dataset.compactGroup = "Starting rules";
             neutral.append(
                 textElement("h2", "Choose a starting rule"),
                 textElement("p", "Nothing is assumed yet. Start with a repeating travel period or spatial movement, or browse the grouped rule library below for a journey-first or nonspatial procedure."));
@@ -953,6 +1029,7 @@ export async function renderProcedureAuthoringWorkspace(
         if (travel.length > 0) {
             const section = document.createElement("section");
             section.className = "hc-panel hc-table-procedure";
+            section.dataset.compactGroup = "At the table";
             section.append(
                 textElement("h2", "At the table"),
                 textElement("p", "These travel rules are grouped for quick reference. Apply each when its configured trigger or dependency becomes relevant."));
@@ -972,6 +1049,7 @@ export async function renderProcedureAuthoringWorkspace(
             const available = missingRules(group);
             const section = document.createElement("section");
             section.className = "hc-panel hc-rule-group";
+            section.dataset.compactGroup = group;
             section.append(textElement("h2", group));
             if (group === "Survival & resources") {
                 section.append(textElement("p", "Apply these rules when their resource, rest, forced-travel, exposure, or persistent-effect trigger occurs."));
@@ -999,11 +1077,36 @@ export async function renderProcedureAuthoringWorkspace(
         }
 
         const library = renderRuleLibrary();
-        if (library) shell.append(library);
+        if (library) {
+            library.dataset.compactGroup = "Add rules";
+            library.open = true;
+            shell.append(library);
+        }
+        const groups = [...shell.querySelectorAll<HTMLElement>("[data-compact-group]")];
+        if (!groups.some(group => group.dataset.compactGroup === compactSection))
+            compactSection = groups[0]?.dataset.compactGroup ?? null;
+        const outline = document.createElement("nav");
+        outline.className = "hc-compact-outline";
+        outline.setAttribute("aria-label", "Ruleset sections");
+        const selectGroup = (name: string): void => {
+            compactSection = name;
+            for (const group of groups) group.hidden = group.dataset.compactGroup !== name;
+            for (const control of outline.querySelectorAll("button"))
+                control.setAttribute("aria-pressed", String(control.dataset.group === name));
+        };
+        for (const group of groups) {
+            const name = group.dataset.compactGroup!;
+            const control = button(name, "secondary");
+            control.dataset.group = name;
+            control.addEventListener("click", () => selectGroup(name));
+            outline.append(control);
+        }
+        shell.insertBefore(outline, groups[0] ?? null);
+        if (compactSection) selectGroup(compactSection);
         return shell;
     };
 
-    const renderRuleLibrary = (): HTMLElement | null => {
+    const renderRuleLibrary = (): HTMLDetailsElement | null => {
         if (!draft) return null;
         const missing = new Set(compactRuleCatalog()
             .filter(rule => !draft!.modules.some(module => module.moduleKey === rule.moduleKey))
@@ -1439,17 +1542,39 @@ export async function renderProcedureAuthoringWorkspace(
             index.append(groupSection);
         }
 
+        const search = searchField("Find a rule", query => { advancedQuery = query; filterIndex(); });
+        search.value = advancedQuery;
+        const includedOnly = document.createElement("label");
+        includedOnly.className = "hc-advanced-module-toggle";
+        const inclusion = document.createElement("input");
+        inclusion.type = "checkbox";
+        inclusion.checked = advancedIncludedOnly;
+        inclusion.addEventListener("change", () => { advancedIncludedOnly = inclusion.checked; filterIndex(); });
+        includedOnly.append(inclusion, document.createTextNode(" Included rules only"));
+        index.prepend(search, includedOnly);
+        const filterIndex = (): void => {
+            for (const group of index.querySelectorAll<HTMLElement>(".hc-advanced-index-group")) {
+                for (const row of group.querySelectorAll<HTMLElement>(".hc-advanced-module-row")) {
+                    row.hidden = (advancedIncludedOnly && !row.classList.contains("is-included"))
+                        || !(row.textContent ?? "").toLocaleLowerCase().includes(advancedQuery);
+                }
+                group.hidden = ![...group.querySelectorAll<HTMLElement>(".hc-advanced-module-row")].some(row => !row.hidden);
+            }
+        };
+        filterIndex();
         const navigation = [...index.querySelectorAll<HTMLButtonElement>(".hc-advanced-module-select")];
-        navigation.forEach((control, position) => control.addEventListener("keydown", event => {
+        navigation.forEach(control => control.addEventListener("keydown", event => {
+            const visible = navigation.filter(item => !item.closest<HTMLElement>(".hc-advanced-module-row")?.hidden);
+            const position = visible.indexOf(control);
             const next = event.key === "ArrowDown" ? position + 1
                 : event.key === "ArrowUp" ? position - 1
                     : event.key === "Home" ? 0
-                        : event.key === "End" ? navigation.length - 1
+                        : event.key === "End" ? visible.length - 1
                             : -1;
             if (next < 0 && !["ArrowUp"].includes(event.key)) return;
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
             event.preventDefault();
-            navigation[Math.max(0, Math.min(navigation.length - 1, next))]?.focus();
+            visible[Math.max(0, Math.min(visible.length - 1, next))]?.focus();
         }));
         layout.append(index);
 

@@ -1,4 +1,6 @@
 import type { HexCrawlApi } from "../../api";
+import { MapSurface } from "../../map-surface";
+import { filterLibrary, mountChoiceList, searchField } from "../../ui/library-controls";
 import { ProcedureComposerApi } from "../../procedure-composer-api";
 import { customUnitFieldsVisible } from "../worlds/world-form";
 import type { DistanceUnitKind } from "../worlds/world-form";
@@ -26,40 +28,48 @@ export async function renderToolHome(
     let startPending = false;
     applyGuidedExperience(root);
     root.innerHTML = `
-        <section class="hc-page">
+        <section class="hc-page hc-expedition-directory">
             <header class="hc-page-header">
                 <div>
                     <h1>Hex Crawl</h1>
                     <p>Run expeditions with campaign-owned exploration rules, maps when needed, and focused GM utilities.</p>
                 </div>
-                <nav class="hc-button-row" data-guidance-controls></nav>
+                <nav class="hc-button-row"><button type="button" data-procedures>Rulesets</button><button type="button" data-worlds>Worlds / maps</button><span data-guidance-controls></span><button type="button" class="hc-primary-action" data-new-expedition>New expedition</button></nav>
             </header>
             <div class="hc-error" data-error hidden role="alert"></div>
-            <section class="hc-guided-callout hc-guided-only" aria-labelledby="hc-guided-start-title">
+            <section class="hc-guided-callout hc-guided-only hc-setup-intro" data-setup-intro hidden aria-labelledby="hc-guided-start-title">
                 <div>
                     <span class="hc-sheet-kicker">Guided setup</span>
                     <h2 id="hc-guided-start-title">Set up the expedition you want to run.</h2>
-                    <p>Choose whether you are using a map, choose the exploration rules, then enter only the details that choice needs. Hide beginner help at any time to see the complete setup form.</p>
+                    <p>Choose a map or journey, select the rules, then confirm the expedition details. Hide beginner help to view all fields.</p>
                 </div>
             </section>
-            <div class="hc-columns hc-home-three-column-grid hc-home-main-grid">
-                <section class="hc-panel">
+            <div class="hc-directory-layout">
+                <div class="hc-expedition-library" data-expedition-directory>
+                <section class="hc-panel hc-directory-panel">
                     <div class="hc-panel-heading">
                         <div><h2>Expeditions</h2><p class="hc-muted">Open or resume the expedition you are running at the table.</p></div>
                         <span class="hc-muted" data-expedition-count></span>
                     </div>
-                    <div class="hc-expedition-list" data-expedition-list></div>
+                    <div data-expedition-filter></div><div class="hc-expedition-list" data-expedition-list></div>
                 </section>
-                <section class="hc-panel">
-                    <h2>Start expedition</h2>
-                    <p class="hc-muted">Use guided setup, or hide beginner help to edit all setup fields directly.</p>
+                <aside class="hc-panel hc-expedition-detail" data-expedition-detail aria-label="Selected expedition"></aside>
+                </div>
+                <section class="hc-panel hc-setup-workspace" data-expedition-create hidden>
+                    <div class="hc-panel-heading"><h2>New expedition</h2><button type="button" data-cancel-setup>Back to expeditions</button></div>
+                    <div class="hc-setup-layout">
+                    <nav class="hc-setup-progress hc-guided-only" aria-label="Expedition setup">
+                        <button type="button" data-setup-jump="0"><strong>1. Map or journey</strong><span>Where will the party travel?</span></button>
+                        <button type="button" data-setup-jump="1"><strong>2. Exploration rules</strong><span>How will travel work?</span></button>
+                        <button type="button" data-setup-jump="2"><strong>3. Details</strong><span>Name and starting position</span></button>
+                    </nav>
                     <form class="hc-form hc-expedition-setup" data-start-mapless>
                         <p class="hc-guided-setup-status hc-guided-only" data-setup-status role="status"></p>
 
                         <section class="hc-setup-step" data-setup-step="0">
                             <h3>1. What do you want to run?</h3>
-                            <label>Map or travel setup <select name="context" required></select></label>
-                            <p class="hc-hint" data-context-summary></p>
+                            <label class="hc-native-choice">Map or travel setup <select name="context" required></select></label>
+                            <div data-context-choices class="hc-select-gallery"></div><p class="hc-hint" data-context-summary></p>
                             <div class="hc-button-row hc-guided-only">
                                 <button type="button" class="hc-primary-action" data-setup-next="1" disabled>Next: choose rules</button>
                             </div>
@@ -67,8 +77,8 @@ export async function renderToolHome(
 
                         <section class="hc-setup-step" data-setup-step="1">
                             <h3>2. Choose exploration rules</h3>
-                            <label>Exploration ruleset <select name="procedure"></select></label>
-                            <p class="hc-hint" data-procedure-summary></p>
+                            <label class="hc-native-choice">Exploration ruleset <select name="procedure"></select></label>
+                            <div data-rule-choices class="hc-select-gallery"></div><p class="hc-hint" data-procedure-summary></p>
                             <details class="hc-optional-reference"><summary>View ruleset details</summary><ul data-procedure-mechanics></ul></details>
                             <div class="hc-button-row hc-guided-only">
                                 <button type="button" data-setup-back="0">Back</button>
@@ -96,6 +106,8 @@ export async function renderToolHome(
                                 <p class="hc-hint">There is no authored map, but spatial positions and adjacent-cell travel are still tracked.</p>
                             </div>
                             <div data-periodic-start hidden class="hc-form">
+                                <div class="hc-start-map hc-map-host" data-start-map></div>
+                                <p class="hc-hint">Click inside a map cell to choose its precise starting address, or enter the coordinates below.</p>
                                 <label>Starting cell type <select name="motifCellId"></select></label>
                                 <div class="hc-inline">
                                     <label>East/west repeat <input name="u" type="number" step="1" value="0"></label>
@@ -114,23 +126,16 @@ export async function renderToolHome(
                             </div>
                         </section>
                     </form>
+                    <aside class="hc-setup-summary" aria-label="Expedition summary">
+                        <span class="hc-sheet-kicker">Expedition summary</span>
+                        <h3 data-summary-name>Expedition</h3>
+                        <dl><dt>Context</dt><dd data-summary-context>Not selected</dd><dt>Ruleset</dt><dd data-summary-rules>Not selected</dd><dt>Starting position</dt><dd data-summary-start>Not selected</dd></dl>
+                        <p class="hc-hint">Your expedition uses its own saved ruleset revision and independent history.</p>
+                    </aside>
+                    </div>
                 </section>
             </div>
-            <section class="hc-mode-section" aria-label="Hex Crawl management">
-                <div class="hc-mode-grid hc-home-three-column-grid">
-                    <article class="hc-mode-card">
-                        <h2>Exploration rulesets</h2>
-                        <p>Create, inspect, and manage the exploration rules used by expeditions.</p>
-                        <button type="button" class="hc-primary-action" data-procedures>Manage rulesets</button>
-                    </article>
-                    <article class="hc-mode-card">
-                        <h2>Worlds / maps</h2>
-                        <p>Create and manage authored worlds and their spatial map data.</p>
-                        <button type="button" class="hc-primary-action" data-worlds>Manage worlds</button>
-                    </article>
-                </div>
-            </section>
-            <details class="hc-panel hc-home-optional-tools">
+            <details class="hc-panel hc-home-optional-tools" data-home-tools>
                 <summary id="hc-assistants-title">GM utilities</summary>
                 <p class="hc-muted">Focused utilities are secondary tools for a specific table task. Normal expedition play starts by opening the expedition.</p>
                 <div class="hc-mode-grid hc-home-three-column-grid">
@@ -174,6 +179,45 @@ export async function renderToolHome(
     const contextNext = required<HTMLButtonElement>(form, '[data-setup-next="1"]');
     const rulesNext = required<HTMLButtonElement>(form, '[data-setup-next="2"]');
     let guidedStep = 0;
+    let furthestStep = 0;
+    let setupOpen = false;
+    let startMap: MapSurface | null = null;
+    const refreshContextChoices = mountChoiceList(context, required(root, "[data-context-choices]"), "Find a world or travel setup");
+    const refreshRuleChoices = mountChoiceList(procedure, required(root, "[data-rule-choices]"), "Find exploration rules");
+    const filterHost = required<HTMLElement>(root, "[data-expedition-filter]");
+    const filterStatus = document.createElement("p");
+    filterStatus.className = "hc-hint";
+    filterStatus.setAttribute("role", "status");
+    filterHost.append(searchField("Search expeditions", query => {
+        const matches = filterLibrary(list, ".hc-expedition-card", query);
+        filterStatus.textContent = query ? `${matches} matching expeditions` : "";
+    }), filterStatus);
+    const syncSummary = (): void => {
+        required<HTMLElement>(root, "[data-summary-name]").textContent = input(form, "name").value || "Expedition";
+        required<HTMLElement>(root, "[data-summary-context]").textContent = context.selectedOptions[0]?.textContent || "Not selected";
+        required<HTMLElement>(root, "[data-summary-rules]").textContent = procedure.selectedOptions[0]?.textContent || "Not selected";
+        required<HTMLElement>(root, "[data-summary-start]").textContent = selectedWorld
+            ? `${select(form, "motifCellId").selectedOptions[0]?.textContent ?? "Cell"} · (${input(form, "u").value}, ${input(form, "v").value})`
+            : context.value === NON_SPATIAL_CONTEXT ? "No grid" : context.value === ABSTRACT_CONTEXT ? "Mapless origin" : "Not selected";
+    };
+    form.addEventListener("input", syncSummary);
+    form.addEventListener("change", syncSummary);
+    const showSetup = (open: boolean): void => {
+        setupOpen = open;
+        required<HTMLElement>(root, "[data-expedition-directory]").hidden = open;
+        required<HTMLElement>(root, "[data-expedition-create]").hidden = !open;
+        required<HTMLElement>(root, "[data-setup-intro]").hidden = !open;
+        required<HTMLButtonElement>(root, "[data-new-expedition]").hidden = open;
+        for (const element of root.querySelectorAll<HTMLElement>("[data-home-tools]")) element.hidden = open;
+        if (open) {
+            syncGuidedSetup();
+            syncSummary();
+            startMap?.requestRender();
+        }
+    };
+    required<HTMLButtonElement>(root, "[data-new-expedition]").addEventListener("click", () => showSetup(true));
+    required<HTMLButtonElement>(root, "[data-cancel-setup]").addEventListener("click", () => showSetup(false));
+
 
     const syncGuidedSetup = (): void => {
         const guided = guidedExperienceEnabled();
@@ -182,13 +226,25 @@ export async function renderToolHome(
         for (const step of setupSteps) {
             step.hidden = guided && Number(step.dataset.setupStep) !== guidedStep;
         }
+        for (const control of root.querySelectorAll<HTMLButtonElement>("[data-setup-jump]")) {
+            const step = Number(control.dataset.setupJump);
+            control.disabled = step > furthestStep;
+            if (step === guidedStep) control.setAttribute("aria-current", "step");
+            else control.removeAttribute("aria-current");
+        }
+        if (setupOpen && (!guided || guidedStep === 2)) startMap?.requestRender();
     };
     const goToGuidedStep = (step: number): void => {
         guidedStep = Math.max(0, Math.min(2, step));
+        furthestStep = Math.max(furthestStep, guidedStep);
         syncGuidedSetup();
         const target = setupSteps.find(value => Number(value.dataset.setupStep) === guidedStep);
-        target?.querySelector<HTMLElement>("select, input, button:not([disabled])")?.focus();
+        (target?.querySelector<HTMLElement>('input[type="search"]')
+            ?? target?.querySelector<HTMLElement>("input, button:not([disabled])"))?.focus({ preventScroll: true });
     };
+    for (const control of root.querySelectorAll<HTMLButtonElement>("[data-setup-jump]")) {
+        control.addEventListener("click", () => goToGuidedStep(Number(control.dataset.setupJump)));
+    }
     for (const control of form.querySelectorAll<HTMLButtonElement>("[data-setup-next]")) {
         control.addEventListener("click", () => goToGuidedStep(Number(control.dataset.setupNext)));
     }
@@ -229,6 +285,8 @@ export async function renderToolHome(
 
     const periodicStart = required<HTMLElement>(form, "[data-periodic-start]");
     let calibrationRequired = false;
+    let procedureSelectionGeneration = 0;
+    let readyProcedureValue: string | null = null;
     const syncCalibration = (): void => {
         const requiredScale = context.value === ABSTRACT_CONTEXT && calibrationRequired;
         input(form, "scale").required = requiredScale;
@@ -250,7 +308,7 @@ export async function renderToolHome(
         input(form, "u").required = !periodicStart.hidden;
         input(form, "v").required = !periodicStart.hidden;
         input(form, "nonSpatialName").required = nonSpatial;
-        contextNext.disabled = !context.value;
+        contextNext.disabled = !context.value || (!abstract && !nonSpatial && !selectedWorld);
         required<HTMLElement>(form, "[data-context-summary]").textContent = nonSpatial
             ? "Journey without a grid creates no coordinates, map scale, or travel direction. Choose a ruleset that can run without spatial travel."
             : abstract
@@ -259,10 +317,18 @@ export async function renderToolHome(
                     ? "Use an authored map. The selected ruleset still decides which travel, navigation, and journey mechanics apply."
                     : "Choose how this expedition relates to a map.";
         syncUnit();
+        syncSummary();
     };
     const syncSelectedWorld = async (): Promise<void> => {
         const generation = ++worldSelectionGeneration;
+        clearUiError(error);
         selectedWorld = null;
+        startMap?.dispose();
+        startMap = null;
+        required<HTMLElement>(form, "[data-start-map]").replaceChildren();
+        furthestStep = 0;
+        guidedStep = 0;
+        syncGuidedSetup();
         syncContext();
         refreshAvailableProcedures();
         if (!context.value || context.value === ABSTRACT_CONTEXT
@@ -272,11 +338,21 @@ export async function renderToolHome(
             if (disposed || generation !== worldSelectionGeneration || context.value !== loaded.id) return;
             if (!loaded.tiling) throw new Error("The selected world has no accepted cell topology.");
             selectedWorld = loaded;
+            input(form, "u").value = "0";
+            input(form, "v").value = "0";
             const motif = select(form, "motifCellId");
             motif.replaceChildren();
             loaded.tiling.topology.motifCells.forEach((cell, index) =>
                 motif.append(option(cell.id, `Cell shape ${index + 1}`)));
             syncContext();
+            startMap = new MapSurface(required(form, "[data-start-map]"), () => selectedWorld, undefined, api);
+            startMap.setCellSelectionHandler(cell => {
+                if (!cell || cell.id.tilingId !== selectedWorld?.tiling?.id) return;
+                select(form, "motifCellId").value = cell.id.address.motifCellId;
+                input(form, "u").value = String(cell.id.address.translation.u);
+                input(form, "v").value = String(cell.id.address.translation.v);
+                syncSummary();
+            });
             refreshAvailableProcedures();
         } catch (failure) {
             if (!disposed && generation === worldSelectionGeneration)
@@ -290,9 +366,13 @@ export async function renderToolHome(
         input(form, "meters").required = custom;
     };
     const syncProcedure = async (): Promise<void> => {
+        const generation = ++procedureSelectionGeneration;
         const mechanics = required<HTMLElement>(form, "[data-procedure-mechanics]");
         mechanics.replaceChildren();
-        rulesNext.disabled = !procedure.value;
+        syncSummary();
+        rulesNext.disabled = true;
+        startButton.disabled = true;
+        readyProcedureValue = null;
         if (!procedure.value) {
             calibrationRequired = false;
             syncCalibration();
@@ -308,7 +388,9 @@ export async function renderToolHome(
             const preset = presets.find(candidate => candidate.presetKey === choice.presetKey);
             calibrationRequired = preset?.procedure.runtime?.travelResolution === "ContinuousDistance";
             syncCalibration();
-            startButton.disabled = startPending;
+            readyProcedureValue = preset ? selectedValue : null;
+            rulesNext.disabled = !readyProcedureValue;
+            startButton.disabled = startPending || !readyProcedureValue;
             if (preset) {
                 required<HTMLElement>(form, "[data-procedure-summary]").textContent =
                     `${preset.description} · ${campaignProcedureSummary(preset.procedure)} · saves an editable campaign copy when play begins`;
@@ -319,10 +401,20 @@ export async function renderToolHome(
         // Do not permit a saved-revision start before its movement policy is loaded.
         startButton.disabled = true;
         const saved = await composerApi.getProcedure(choice.procedureId, choice.revision);
-        if (disposed || procedure.value !== selectedValue) return;
+        if (disposed || generation !== procedureSelectionGeneration || procedure.value !== selectedValue) return;
+        if (selectedWorld) {
+            const compatibility = await api.assessCellProcedure(selectedWorld.id, choice.procedureId, choice.revision);
+            if (disposed || generation !== procedureSelectionGeneration || procedure.value !== selectedValue) return;
+            if (compatibility.status !== "ready") {
+                required<HTMLElement>(form, "[data-procedure-summary]").textContent += ` · ${compatibility.explanation}`;
+                return;
+            }
+        }
         calibrationRequired = saved.modules.some(module => module.moduleKey === "movement.resolution"
             && module.parameters.travelResolution === "ContinuousDistance");
         syncCalibration();
+        readyProcedureValue = selectedValue;
+        rulesNext.disabled = false;
         startButton.disabled = startPending;
         for (const module of saved.modules) {
             const item = document.createElement("li");
@@ -349,6 +441,7 @@ export async function renderToolHome(
             procedure.value = previous;
         else if (available.length > 0 && context.value !== NON_SPATIAL_CONTEXT)
             procedure.value = `preset:${available[0].presetKey}`;
+        refreshRuleChoices();
         void syncProcedure().catch(failure => {
             if (!disposed) showUiError(error, failure);
         });
@@ -373,24 +466,32 @@ export async function renderToolHome(
             option(NON_SPATIAL_CONTEXT, "Journey without a grid")
         );
         context.value = "";
+        refreshContextChoices();
+        syncSummary();
 
         syncExpeditionCount(count, expeditions.length);
-        renderExpeditions(list, expeditions, worlds, api, error, count, navigate);
+        renderExpeditions(list, required(root, "[data-expedition-detail]"), expeditions, worlds, api, error, count, navigate);
         syncContext();
         await syncProcedure();
         syncGuidedSetup();
-        startButton.disabled = !procedure.value;
+        startButton.disabled = !readyProcedureValue;
     } catch (value) {
         if (!disposed) showUiError(error, value);
     }
 
     context.addEventListener("change", () => void syncSelectedWorld());
     unit.addEventListener("change", syncUnit);
-    procedure.addEventListener("change", () => void syncProcedure());
+    procedure.addEventListener("change", () => {
+        furthestStep = Math.min(furthestStep, 1);
+        if (guidedStep > furthestStep) guidedStep = furthestStep;
+        syncGuidedSetup();
+        void syncProcedure().catch(failure => { if (!disposed) showUiError(error, failure); });
+    });
 
     form.addEventListener("submit", event => {
         event.preventDefault();
-        if (startPending) return;
+        if (startPending || !setupOpen || (guidedExperienceEnabled() && guidedStep !== 2)
+            || !readyProcedureValue || readyProcedureValue !== procedure.value) return;
         void (async () => {
             clearUiError(error);
             startPending = true;
@@ -462,11 +563,12 @@ export async function renderToolHome(
         })();
     });
 
-    return () => { disposed = true; worldSelectionGeneration++; };
+    return () => { disposed = true; worldSelectionGeneration++; startMap?.dispose(); };
 }
 
 function renderExpeditions(
     host: HTMLElement,
+    detail: HTMLElement,
     expeditions: ExpeditionSummary[],
     worlds: OverworldSummary[],
     api: HexCrawlApi,
@@ -474,9 +576,11 @@ function renderExpeditions(
     count: HTMLElement,
     navigate: (route: string, replace?: boolean) => void): void {
     host.replaceChildren();
+    detail.replaceChildren();
     const worldNames = new Map(worlds.map(world => [world.id, world.name]));
     if (expeditions.length === 0) {
         renderEmptyExpeditions(host);
+        detail.textContent = "Create an expedition to see its details here.";
         return;
     }
 
@@ -497,7 +601,11 @@ function renderExpeditions(
 
         const actions = document.createElement("div");
         actions.className = "hc-button-row";
-        actions.append(action("Open expedition", () => navigate(`/expeditions/${expedition.id}`), true));
+        const open = () => navigate(`/expeditions/${expedition.id}`);
+        const inspect = action("Details", () => showDetail(true));
+        inspect.dataset.expDetails = "";
+        inspect.setAttribute("aria-label", `Details for ${expedition.name}`);
+        actions.append(inspect, action("Open expedition", open, true));
 
         const deleteButton = document.createElement("button");
         deleteButton.type = "button";
@@ -517,7 +625,10 @@ function renderExpeditions(
                     card.remove();
                     const remaining = host.querySelectorAll(".hc-expedition-card").length;
                     syncExpeditionCount(count, remaining);
-                    if (remaining === 0) renderEmptyExpeditions(host);
+                    if (remaining === 0) {
+                        renderEmptyExpeditions(host);
+                        detail.textContent = "Create an expedition to see its details here.";
+                    } else host.querySelector<HTMLButtonElement>("[data-exp-details]")?.click();
                 } catch (value) {
                     showUiError(error, value);
                     deleteButton.disabled = false;
@@ -525,10 +636,29 @@ function renderExpeditions(
                 }
             })();
         });
-        actions.append(deleteButton);
-
+        const showDetail = (scroll: boolean): void => {
+            for (const item of host.querySelectorAll<HTMLElement>(".hc-expedition-card")) {
+                item.classList.toggle("is-selected", item === card);
+                item.querySelector("[data-exp-details]")?.setAttribute("aria-pressed", String(item === card));
+            }
+            const heading = document.createElement("h2");
+            heading.textContent = expedition.name;
+            const description = document.createElement("dl");
+            for (const [label, value] of [["Ruleset", expedition.procedureName], ["Context", contextLabel(expedition.context.kind)], ["World or setup", contextName], ["Last played", formatTimestamp(expedition.updatedAt)]]) {
+                const term = document.createElement("dt"); term.textContent = label;
+                const text = document.createElement("dd"); text.textContent = value;
+                description.append(term, text);
+            }
+            const footer = document.createElement("div");
+            footer.className = "hc-button-row";
+            footer.append(action("Resume expedition", open, true), deleteButton);
+            detail.replaceChildren(heading, description, footer);
+            if (scroll && detail.parentElement && detail.parentElement.clientWidth < 760)
+                detail.scrollIntoView({ block: "nearest" });
+        };
         card.append(copy, actions);
         host.append(card);
+        if (host.childElementCount === 1) showDetail(false);
     }
 }
 

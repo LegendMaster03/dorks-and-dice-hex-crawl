@@ -13,11 +13,11 @@ if [[ -z "$chrome_bin" ]]; then
 fi
 "$chrome_bin" --version | tee "$out_dir/browser-version.txt"
 
-npx vite --host 127.0.0.1 --port 4173 >"$out_dir/vite.log" 2>&1 &
+npx vite --host 127.0.0.1 --port "${HC_VISUAL_PORT:-4173}" --strictPort >"$out_dir/vite.log" 2>&1 &
 vite_pid=$!
 trap 'kill "$vite_pid" 2>/dev/null || true' EXIT
 
-preview_url="http://127.0.0.1:4173/visual-review/phase15.html"
+preview_url="http://127.0.0.1:${HC_VISUAL_PORT:-4173}/visual-review/phase15.html"
 preview_ready=false
 for _ in {1..40}; do
   if ! kill -0 "$vite_pid" 2>/dev/null; then
@@ -32,7 +32,7 @@ for _ in {1..40}; do
   sleep 0.25
 done
 if [[ "$preview_ready" != "true" ]]; then
-  echo "Phase 15 preview server did not become ready on 127.0.0.1:4173." >&2
+  echo "Phase 15 preview server did not become ready on 127.0.0.1:${HC_VISUAL_PORT:-4173}." >&2
   cat "$out_dir/vite.log" >&2
   exit 1
 fi
@@ -41,6 +41,11 @@ echo "Phase 15 preview server ready."
 cases=(
   "01-home-desktop|home|light|1440|1000"
   "02-home-narrow|home|light|500|900|390"
+  "02a-home-setup|home-setup|light|1366|900"
+  "02b-home-setup-narrow|home-setup|dark|500|900|390"
+  "02c-world-list|world-list|dark|1366|900"
+  "02d-world-create|world-create|light|1366|900"
+  "02e-world-create-narrow|world-create|dark|500|900|390"
   "03-procedure-home|procedure-home|light|1366|1000"
   "03a-procedure-home-container-390|procedure-home|dark|500|900|390"
   "03b-procedure-catalog|procedure-catalog|light|1366|1000"
@@ -113,8 +118,9 @@ cases=(
 failures=()
 for spec in "${cases[@]}"; do
   IFS='|' read -r name state theme width height container_width <<<"$spec"
+  if [[ -n "${HC_VISUAL_CASES:-}" && ! "$name" =~ $HC_VISUAL_CASES ]]; then continue; fi
   echo "Rendering $name ($state, $theme, ${width}x${height})..."
-  url="http://127.0.0.1:4173/visual-review/phase15.html?state=$state&theme=$theme"
+  url="http://127.0.0.1:${HC_VISUAL_PORT:-4173}/visual-review/phase15.html?state=$state&theme=$theme"
   if [[ -n "${container_width:-}" ]]; then
     url="$url&containerWidth=$container_width"
   fi
@@ -183,6 +189,10 @@ if surface == "home":
         raise SystemExit(f'Guided setup lost state across back/direct/re-enable transitions: {metrics}')
     if not metrics["guidedSetupTransitioned"] or not metrics["guidedSetupAllContexts"]:
         raise SystemExit(f'Guided setup did not traverse mapped, mapless and nonspatial paths: {metrics}')
+    if state == "home" and not metrics["directoryVisible"]:
+        raise SystemExit(f'Expedition library did not return to directory: {metrics}')
+    if state == "home-setup" and (not metrics["setupVisible"] or metrics["visualChoiceCount"] < 2):
+        raise SystemExit(f'Searchable expedition setup is missing: {metrics}')
     if metrics["guidedSetupCreateCalls"] != 0:
         raise SystemExit(f'Guided navigation created an expedition before explicit submit: {metrics}')
     if metrics["mapScaleFieldCount"] < 1:
@@ -190,11 +200,9 @@ if surface == "home":
 elif surface == "procedure":
     if state == "procedure-home" and not metrics["procedureHomeVisible"]:
         raise SystemExit(f'procedure home is incomplete: {metrics}')
-    if state == "procedure-home" and metrics["presetDecisionFactGroups"] < 1:
-        raise SystemExit(f'Guided preset discovery is missing: {metrics}')
-    if state == "procedure-home" and metrics["presetViewDetailsButtons"] < 1:
-        raise SystemExit(f'Preset details are not progressively disclosed: {metrics}')
-    if state in ("procedure-home", "procedure-catalog"):
+    if state == "procedure-catalog":
+        if not metrics["presetSearchWorks"] or not metrics["presetTabsWork"]:
+            raise SystemExit(f'Guided preset discovery is missing: {metrics}')
         if metrics["presetDecisionFactGroups"] < 3 or metrics["presetCautionCount"] < 2:
             raise SystemExit(f'Representative catalog facts or partial-support warnings are missing: {metrics}')
         if not {"B/X", "Old-School Essentials Classic Fantasy"}.issubset(set(metrics["representativePresetTitles"])):
@@ -208,6 +216,8 @@ elif surface == "procedure":
         "procedure-advanced": "advancedVisible",
         "procedure-json": "jsonVisible"
     }
+    if state == "procedure-advanced" and not metrics["advancedSearchWorks"]:
+        raise SystemExit(f'Advanced rule search did not filter: {metrics}')
     if state in expected and not metrics[expected[state]]:
         raise SystemExit(f'wrong procedure authoring surface: {metrics}')
     expected_modules = metrics["expectedProcedureModuleCount"]
@@ -223,6 +233,11 @@ elif surface == "procedure":
             raise SystemExit(f'feature-rich procedure reference is incomplete: {metrics}')
         if metrics["referenceFactGroups"] < expected_modules or metrics["exactParameterDisclosures"] != expected_modules:
             raise SystemExit(f'procedure reference lost semantic or exact parameter evidence: {metrics}')
+elif surface == "world-library":
+    if not metrics["worldSearchWorks"]:
+        raise SystemExit(f'World library search did not filter: {metrics}')
+    if (state == "world-create") != metrics["worldCreateVisible"]:
+        raise SystemExit(f'World creation did not open as a separate workspace: {metrics}')
 elif surface == "world":
     if not metrics["guidanceToggleVisible"]:
         raise SystemExit(f'World editor lost its guidance preference control: {metrics}')

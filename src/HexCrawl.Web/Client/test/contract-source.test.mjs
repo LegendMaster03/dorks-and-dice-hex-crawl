@@ -135,14 +135,17 @@ test("Hex Crawl follows the Dorks & Dice theme and standalone system preference"
     assert.equal(source.includes("MutationObserver"), false);
 });
 
-test("home dashboard sections share the same three-column grid", () => {
+test("the expedition directory and guided setup are separate, with a persistent draft", () => {
     const view = read("modules/home/tool-home-view.ts");
-    const styles = read("styles.ts");
-    assert.equal((view.match(/hc-home-three-column-grid/g) ?? []).length, 3);
-    assert.match(view, /hc-columns hc-home-three-column-grid hc-home-main-grid/);
-    assert.match(styles, /\.hc-home-three-column-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); gap: \.65rem; \}/);
-    assert.match(styles, /\.hc-home-main-grid > :first-child \{ grid-column: span 2; \}/);
-    assert.match(styles, /\.hc-home-main-grid > :first-child \{ grid-column: auto; \}/);
+    const styles = read("workspace-redesign-styles.ts");
+    assert.match(view, /data-expedition-directory/);
+    assert.match(view, /data-expedition-create hidden/);
+    assert.match(view, /data-new-expedition/);
+    assert.match(view, /data-setup-jump="0"/);
+    assert.match(view, /data-summary-rules/);
+    assert.match(view, /startMap = new MapSurface/);
+    assert.match(view, /filterLibrary\(list, ".hc-expedition-card"/);
+    assert.match(styles, /\.hc-setup-layout \{ display:grid; grid-template-columns:/);
 });
 
 test("world editor uses the shared map tool layout rather than a scrolling sidebar", () => {

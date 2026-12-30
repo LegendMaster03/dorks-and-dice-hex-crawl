@@ -1,5 +1,7 @@
 // @ts-nocheck
 import { ensurePartyResponsiveStyles } from "../src/party-responsive-styles";
+import { ensureWorkspaceRedesignStyles } from "../src/workspace-redesign-styles";
+import { renderWorldList } from "../src/modules/worlds/world-list-view";
 import { ensureStyles } from "../src/styles";
 import { renderExpedition } from "../src/modules/expeditions/expedition-view";
 import { renderToolHome } from "../src/modules/home/tool-home-view";
@@ -22,6 +24,7 @@ if (Number.isFinite(containerWidth) && containerWidth > 0) {
     root.style.maxWidth = containerWidth + "px";
 }
 ensureStyles();
+ensureWorkspaceRedesignStyles();
 ensurePartyResponsiveStyles();
 
 const responseJson = value => new Response(JSON.stringify(value), {
@@ -423,13 +426,13 @@ function emitSpecialMetrics(surface) {
         pageTitle: root.querySelector("h1")?.textContent?.trim() || null,
         openExpeditionButtons: buttons.filter(button => button.textContent?.trim() === "Open expedition").length,
         startExpeditionVisible: text.includes("Start expedition"),
-        manageRulesetsVisible: text.includes("Manage rulesets"),
-        manageWorldsVisible: text.includes("Manage worlds"),
+        manageRulesetsVisible: buttons.some(button => button.textContent?.trim() === "Rulesets"),
+        manageWorldsVisible: buttons.some(button => button.textContent?.trim() === "Worlds / maps"),
         gmUtilitiesVisible: text.includes("GM utilities"),
         compactVisible: Boolean(root.querySelector(".hc-compact-procedure")),
         advancedVisible: Boolean(root.querySelector(".hc-advanced-layout")),
         jsonVisible: Boolean(root.querySelector(".hc-json-editor")),
-        procedureHomeVisible: text.includes("Saved rulesets") && text.includes("Build my own"),
+        procedureHomeVisible: text.includes("Saved rulesets") && text.includes("New custom ruleset"),
         expectedProcedureModuleCount: Object.keys(richProcedureParameters).length,
         procedureModuleCards: root.querySelectorAll(".hc-rule-card").length,
         procedureFactGroups: root.querySelectorAll(".hc-rule-fact-group").length,
@@ -439,6 +442,15 @@ function emitSpecialMetrics(surface) {
         exactParameterDisclosures: Array.from(root.querySelectorAll("summary")).filter(summary => summary.textContent?.trim() === "Exact parameter detail").length,
         technicalModeLabels: ["Compact", "Advanced", "JSON"].filter(label => text.includes(label)).length,
         guidedSetupVisible: text.includes("Set up the expedition you want to run."),
+        directoryVisible: Boolean(root.querySelector("[data-expedition-directory]:not([hidden])")),
+        setupVisible: Boolean(root.querySelector("[data-expedition-create]:not([hidden])")),
+        setupMapVisible: Boolean(root.querySelector("[data-start-map] canvas")),
+        visualChoiceCount: root.querySelectorAll(".hc-choice-row").length,
+        presetSearchWorks: root.dataset.presetSearchWorks === "true",
+        presetTabsWork: root.dataset.presetTabsWork === "true",
+        advancedSearchWorks: root.dataset.advancedSearchWorks === "true",
+        worldSearchWorks: root.dataset.worldSearchWorks === "true",
+        worldCreateVisible: Boolean(root.querySelector("[data-world-create]:not([hidden])")),
         guidanceToggleVisible: buttons.some(button => ["Hide beginner help", "Show beginner help"].includes(button.textContent?.trim() || "")),
         guidedFieldHelpCount: root.querySelectorAll("[data-guided-help]").length,
         presetDecisionFactGroups: root.querySelectorAll(".hc-preset-decision-facts").length,
@@ -470,7 +482,7 @@ function emitSpecialMetrics(surface) {
     document.documentElement.dataset.visualReviewReady = "true";
 }
 
-if (stateName === "home") {
+if (stateName === "home" || stateName === "home-setup") {
     const restoreFetch = installProcedureFetch();
     let createCalls = 0;
     const api = {
@@ -491,12 +503,19 @@ if (stateName === "home") {
             updatedAt: "2026-10-06T04:00:00Z"
         }],
         getProcedurePresets: async () => [visualPreset()],
+        assessCellProcedure: async () => ({status:"ready", explanation:"Compatible fixture"}),
+        getOverworld: async () => ({id: "visual-world", name: "The Shattered Marches", version: 8,
+            tiling: visualTiling, features: [], locations: [], sourceMaps: []}),
+        listVisibleCells: async () => [{id: visualCell(), center: {x:0,y:0}, polygon: visualPolygon}],
+        lookupWorldCell: async () => ({status: "Unique", candidates: [visualCell(2,3)]}),
+        resolveWorldCell: async () => ({id: visualCell(2,3), center: {x:0,y:0}, polygon: visualPolygon}),
         startStandaloneSession: async () => { createCalls += 1; throw new Error("visual review must not create"); },
         startStandaloneCellSession: async () => { createCalls += 1; throw new Error("visual review must not create"); },
         startCellExpedition: async () => { createCalls += 1; throw new Error("visual review must not create"); }
     };
     await renderToolHome(root, api, () => {});
 
+    root.querySelector("[data-new-expedition]")?.click();
     const setup = root.querySelector("[data-start-mapless]");
     const context = setup?.querySelector('select[name="context"]');
     const nextContext = setup?.querySelector('[data-setup-next="1"]');
@@ -516,6 +535,7 @@ if (stateName === "home") {
         };
         const couldAdvanceContext = !nextContext.disabled;
         nextContext.click();
+        await new Promise(resolve => setTimeout(resolve, 30));
         const reachedRules = atStep(1) && !nextRules.disabled;
         nextRules.click();
         const reachedDetails = atStep(2);
@@ -543,6 +563,7 @@ if (stateName === "home") {
         backContext.click();
         context.value = "visual-world";
         context.dispatchEvent(new Event("change", { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 30));
         nextContext.click();
         nextRules.click();
         const worldShown = setup.querySelector("[data-abstract-context]").hidden
@@ -551,6 +572,9 @@ if (stateName === "home") {
         backContext.click();
         context.value = "__nonspatial__";
         context.dispatchEvent(new Event("change", { bubbles: true }));
+        const rules = setup.querySelector('select[name="procedure"]');
+        rules.value = "preset:" + visualPreset().presetKey;
+        rules.dispatchEvent(new Event("change", {bubbles:true}));
         nextContext.click();
         nextRules.click();
         const nonspatialShown = setup.querySelector("[data-abstract-context]").hidden
@@ -561,11 +585,29 @@ if (stateName === "home") {
         context.value = "__abstract__";
         context.dispatchEvent(new Event("change", { bubbles: true }));
     }
+    if (stateName === "home") root.querySelector("[data-cancel-setup]")?.click();
     root.dataset.guidedSetupCreateCalls = String(createCalls);
     document.activeElement?.blur?.();
     window.scrollTo(0, 0);
     emitSpecialMetrics("home");
-    restoreFetch();
+    window.addEventListener("pagehide", restoreFetch, { once: true });
+} else if (stateName === "world-list" || stateName === "world-create") {
+    const restoreFetch = installProcedureFetch();
+    await renderWorldList(root, {
+        listOverworlds: async () => [
+            { id:"visual-world", name:"The Shattered Marches", updatedAt:"2026-10-06T04:00:00Z", version:8 },
+            { id:"another-world", name:"Woodland Coast", updatedAt:"2026-10-06T04:00:00Z", version:1 }
+        ]
+    }, () => {});
+    const search = root.querySelector('[aria-label="Search worlds"]');
+    search.value = "woodland";
+    search.dispatchEvent(new Event("input", { bubbles:true }));
+    root.dataset.worldSearchWorks = String(root.querySelectorAll(".hc-world-card:not([hidden])").length === 1);
+    search.value = "";
+    search.dispatchEvent(new Event("input", { bubbles:true }));
+    if (stateName === "world-create") root.querySelector("[data-new-world]").click();
+    emitSpecialMetrics("world-library");
+    window.addEventListener("pagehide", restoreFetch, { once: true });
 } else if (stateName.startsWith("procedure-")) {
     const restoreFetch = installProcedureFetch();
     const api = { getProcedurePresets: async () => [visualPreset(), ...representativeCatalogPresets()] };
@@ -575,6 +617,16 @@ if (stateName === "home") {
         if (stateName === "procedure-catalog") {
             Array.from(root.querySelectorAll("button"))
                 .find(button => button.textContent?.trim() === "Browse all presets")?.click();
+            const search = root.querySelector('[aria-label="Search presets"]');
+            search.value = "Old-School";
+            search.dispatchEvent(new Event("input", {bubbles:true}));
+            root.dataset.presetSearchWorks = String(root.querySelectorAll(".hc-preset-card").length === 1);
+            const detail = root.querySelector(".hc-preset-detail-pane");
+            const rules = Array.from(detail.querySelectorAll("button")).find(button => button.textContent === "Rules");
+            rules.click();
+            root.dataset.presetTabsWork = String(!detail.querySelector(".hc-inspect-rules").hidden);
+            search.value = "";
+            search.dispatchEvent(new Event("input", {bubbles:true}));
         }
     } else if (stateName === "procedure-reference") {
         await renderProcedureReference(root, "visual-procedure", 3, () => {});
@@ -582,6 +634,15 @@ if (stateName === "home") {
         const mode = stateName.replace("procedure-", "");
         localStorage.setItem("hex-crawl.procedure-authoring.mode", mode);
         await renderProcedureAuthoringWorkspace(root, api, "visual-procedure", () => {});
+        if (mode === "advanced") {
+            const search = root.querySelector('[aria-label="Find a rule"]');
+            search.value = "navigation";
+            search.dispatchEvent(new Event("input",{bubbles:true}));
+            const visible = Array.from(root.querySelectorAll(".hc-advanced-module-row:not([hidden])"));
+            root.dataset.advancedSearchWorks = String(visible.length > 0 && visible.every(row => row.textContent.toLowerCase().includes("navigation")));
+            search.value = "";
+            search.dispatchEvent(new Event("input",{bubbles:true}));
+        }
     }
     emitSpecialMetrics("procedure");
     // Keep the isolated fixture active for interactive review after initial rendering.
@@ -2016,6 +2077,7 @@ const api = new Proxy({
         return runtime;
     },
     getOverworld: async () => world,
+    getWorldEnvironment: async () => ({overworldId:world.id,version:world.version,annotations:[]}),
     getCellTopology: async () => ({
         formatVersion: 1,
         currentCell: runtime.expedition.currentCell,
@@ -2399,7 +2461,7 @@ const metrics = {
     railVisible: isVisible(rail),
     currentTravelVisible: isVisible(currentTravel),
     currentTravelTop: currentTravel ? Math.round(currentTravel.getBoundingClientRect().top) : null,
-    currentTravelInRail: Boolean(currentTravel?.parentElement?.classList.contains("hc-table-rail")),
+    currentTravelInRail: Boolean(currentTravel?.closest(".hc-table-rail")),
     currentTravelCount: root.querySelectorAll(".hc-current-travel").length,
     changePaceButtons: buttons.filter(button => isVisible(button) && button.textContent?.trim() === "Change pace").length,
     paceTextInputs: root.querySelectorAll('input[name="pace"][type="text"]').length,

@@ -103,7 +103,8 @@ test("GM tools preserve editor drafts and map interaction across switches and cl
     click("[data-gm-party]");
     assert.equal(root.querySelector('[role="dialog"]').getAttribute("aria-modal"), "false");
     assert.ok(root.querySelector('[role="dialog"]').contains(input));
-    assert.ok(root.querySelector('.hc-map-frame').contains(root.querySelector('[role="dialog"]')));
+    assert.ok(root.querySelector('[data-map-tool-sidebar]').contains(root.querySelector('[role="dialog"]')));
+    assert.equal(root.querySelector('.hc-map-frame').contains(root.querySelector('[role="dialog"]')), false);
     assert.equal(root.querySelector('[role="dialog"]').contains(root.querySelector('[aria-label="GM map tools"]')), false);
     input.value = "Unfinished party edit";
     click("[data-gm-environment]");

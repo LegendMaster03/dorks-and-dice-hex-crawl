@@ -79,10 +79,6 @@ export async function renderPeriodicExpeditionWorkbench(
                     <span data-guidance-controls></span>
                 </nav>
             </header>
-            <div data-phase15-action></div>
-            <section class="hc-phase15-runtime-summary">
-                <div class="hc-stat-action-grid" data-phase15-stats></div>
-            </section>
             <div class="hc-workspace-grid">
                 <div class="hc-panel hc-map-panel" aria-label="Expedition map">
                     <h2 data-map-title>Expedition map</h2>
@@ -102,9 +98,12 @@ export async function renderPeriodicExpeditionWorkbench(
                     <div class="hc-map-frame"><div class="hc-map-host" data-map></div><div data-cell-navigator aria-label="Map travel compass"></div></div>
                     <p class="hc-hint" data-inspection>Click a uniquely adjacent cell to set travel intent; distant or ambiguous cells are inspection-only. Clicking never moves the party.</p>
                 </div>
-            </div>
-            <div data-map-tool-staging hidden>
-                <section class="hc-stack" data-cell-details aria-label="Selected cell and player knowledge"></section>
+                <aside class="hc-expedition-rail" aria-label="Expedition controls">
+                    <div data-phase15-action></div>
+                    <section class="hc-phase15-runtime-summary">
+                        <div class="hc-stat-action-grid" data-phase15-stats></div>
+                    </section>
+                    <div class="hc-panel hc-table-rail" data-overview-dock>
                 <section class="hc-stack" data-overview>
                     <section class="hc-current-travel" aria-label="Current travel">
                         <h3>Current travel</h3><p data-status></p><p data-actual></p>
@@ -113,6 +112,12 @@ export async function renderPeriodicExpeditionWorkbench(
                     </section>
                     <details><summary>Party and movement summary</summary><div data-party></div><div data-movement></div></details>
                 </section>
+                    </div>
+                    <div data-map-tool-sidebar aria-label="Focused expedition tools"></div>
+                </aside>
+            </div>
+            <div data-map-tool-staging hidden>
+                <section class="hc-stack" data-cell-details aria-label="Selected cell and player knowledge"></section>
                 <section class="hc-stack hc-gameplay-controls" data-gameplay-panels
                     aria-label="Shared party and gameplay editors"></section>
                 <ol data-history aria-label="Journey events"></ol>
@@ -270,7 +275,8 @@ export async function renderPeriodicExpeditionWorkbench(
         const content = required<HTMLElement>(selector);
         inspectionDrawer = openMapToolPanel(root, title,
             body => { body.append(content); }, captureReturnFocus(), () => {
-                required<HTMLElement>("[data-map-tool-staging]").append(content);
+                const dock = selector === "[data-overview]" ? "[data-overview-dock]" : "[data-map-tool-staging]";
+                required<HTMLElement>(dock).append(content);
                 inspectionDrawer = null;
             });
     };

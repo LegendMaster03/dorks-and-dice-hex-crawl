@@ -7,3 +7,7 @@ src/HexCrawl.Web/wwwroot/app.js.map
 .DS_Store
 .vscode/
 .idea/
+
+# Local rendered review evidence
+**/visual-review/out/
+**/visual-review/out-preview/

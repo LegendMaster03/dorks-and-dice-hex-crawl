@@ -66,7 +66,10 @@ export function openMapToolPanel(
     ensureMapToolStyles();
     const panel = openWorkspaceDrawer(root, title, build, returnFocus, onClose);
     panel.element.classList.add("hc-map-tool-panel");
-    root.querySelector(".hc-map-tool-frame, .hc-map-frame")?.append(panel.element);
+    // The expedition has a dedicated side dock; the map authoring workspace
+    // retains its existing overlay. Both move the same live form instance.
+    (root.querySelector("[data-map-tool-sidebar]")
+        ?? root.querySelector(".hc-map-tool-frame, .hc-map-frame"))?.append(panel.element);
     panel.element.querySelector<HTMLButtonElement>(".hc-focus-workspace-close")?.focus({ preventScroll: true });
     return panel;
 }

@@ -1,4 +1,5 @@
 import type { TilingCatalogEntry } from "../../procedure-composer-types";
+import { searchField } from "../../ui/library-controls";
 import { tilingPreview } from "./tiling-preview";
 import { resolveTilingCatalogChoice, tilingCategoryTree, type TilingCategoryNode } from "./procedure-composer-model";
 
@@ -13,6 +14,9 @@ export function tilingCategoryChoices(
     const root = document.createElement("div");
     root.className = "hc-tiling-category-choices";
     const tree = tilingCategoryTree(entries);
+    const contentHost = document.createElement("div");
+    contentHost.className = "hc-tiling-choice-content";
+    let searching = false;
     // Distinct metrics can share a D-symbol. A stored procedure does not
     // retain the catalog preset ID, so do not mark multiple examples pressed.
     let selected = resolveTilingCatalogChoice(entries, selectedSymbol, selectedPresetId);
@@ -26,7 +30,7 @@ export function tilingCategoryChoices(
         for (const category of node.categories) {
             const group = document.createElement("details");
             group.className = "hc-tiling-category-group";
-            group.open = containsSelection(category);
+            group.open = searching || containsSelection(category);
             const label = document.createElement("summary");
             label.textContent = category.label;
             group.append(label);
@@ -69,6 +73,21 @@ export function tilingCategoryChoices(
             parent.append(option);
         }
     };
-    appendNode(tree, root);
+    const search = searchField("Search map tilings", query => {
+        searching = query.length > 0;
+        contentHost.replaceChildren();
+        const matches = searching
+            ? entries.filter(entry => [entry.displayName, ...(entry.categoryPath ?? [])].join(" ").toLocaleLowerCase().includes(query))
+            : entries;
+        appendNode(searching ? tilingCategoryTree(matches) : tree, contentHost);
+        if (!matches.length) {
+            const empty = document.createElement("p");
+            empty.className = "hc-hint";
+            empty.textContent = "No matching tilings.";
+            contentHost.append(empty);
+        }
+    });
+    root.append(search, contentHost);
+    appendNode(tree, contentHost);
     return root;
 }

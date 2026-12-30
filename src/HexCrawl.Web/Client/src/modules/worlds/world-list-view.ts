@@ -1,4 +1,5 @@
 import type { HexCrawlApi } from "../../api";
+import { filterLibrary, searchField } from "../../ui/library-controls";
 import { ProcedureComposerApi } from "../../procedure-composer-api";
 import type { TilingCatalogEntry } from "../../procedure-composer-types";
 import { tilingPreview } from "../procedures/tiling-preview";
@@ -14,19 +15,19 @@ export async function renderWorldList(
     navigate: (route: string, replace?: boolean) => void): Promise<() => void> {
     applyGuidedExperience(root);
     root.innerHTML = `
-        <section class="hc-page">
+        <section class="hc-page hc-world-directory">
             <header class="hc-page-header">
                 <div><span class="hc-sheet-kicker">Map preparation</span><h1>Worlds / maps</h1><p>Create and manage the authored maps used by expeditions.</p></div>
-                <nav class="hc-button-row"><button type="button" data-home>Expeditions</button><span data-guidance-controls></span></nav>
+                <nav class="hc-button-row"><button type="button" data-home>Expeditions</button><span data-guidance-controls></span><button type="button" class="hc-primary-action" data-new-world>New world</button></nav>
             </header>
             <div class="hc-error" data-error hidden role="alert"></div>
-            <div class="hc-columns">
-                <section class="hc-panel">
+            <div class="hc-directory-layout">
+                <section class="hc-panel hc-directory-panel" data-world-directory>
                     <div class="hc-panel-heading"><h2>Your worlds / maps</h2><p class="hc-muted" data-world-count></p></div>
-                    <div class="hc-world-list" data-world-list role="list"></div>
+                    <div data-world-filter></div><div class="hc-world-list" data-world-list role="list"></div>
                 </section>
-                <section class="hc-panel">
-                    <h2>New world / map</h2>
+                <section class="hc-panel hc-world-create" data-world-create hidden>
+                    <div class="hc-panel-heading"><h2>New world / map</h2><button type="button" data-cancel-world>Back to worlds</button></div>
 
                     <form data-create-world class="hc-form">
                         <div class="hc-world-tiling-field">
@@ -67,6 +68,22 @@ export async function renderWorldList(
     const count = required<HTMLElement>(root, "[data-world-count]");
     const form = required<HTMLFormElement>(root, "[data-create-world]");
     const createButton = required<HTMLButtonElement>(form, "[data-create-button]");
+    const newWorld = required<HTMLButtonElement>(root, "[data-new-world]");
+    const showCreate = (open: boolean): void => {
+        required<HTMLElement>(root, "[data-world-directory]").hidden = open;
+        required<HTMLElement>(root, "[data-world-create]").hidden = !open;
+        newWorld.hidden = open;
+    };
+    newWorld.addEventListener("click", () => showCreate(true));
+    required<HTMLButtonElement>(root, "[data-cancel-world]").addEventListener("click", () => showCreate(false));
+    const filterHost = required<HTMLElement>(root, "[data-world-filter]");
+    const searchStatus = document.createElement("p");
+    searchStatus.className = "hc-hint";
+    searchStatus.setAttribute("role", "status");
+    filterHost.append(searchField("Search worlds", query => {
+        const matches = filterLibrary(list, ".hc-world-card", query);
+        searchStatus.textContent = query ? `${matches} matching worlds` : "";
+    }), searchStatus);
     let disposed = false;
     let busy = false;
     let worldCount = 0;
@@ -115,7 +132,7 @@ export async function renderWorldList(
         if (list.querySelector(".hc-empty-state")) return;
         const empty = document.createElement("div");
         empty.className = "hc-empty-state";
-        empty.innerHTML = "<strong>No worlds / maps yet.</strong><span>Create the first map with the form beside this list.</span>";
+        empty.innerHTML = "<strong>No worlds / maps yet.</strong><span>Select New world to create your first map.</span>";
         list.append(empty);
     };
 
